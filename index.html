@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Rizki Social</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <style>
+    :root{--pico-font-size:100%} body{max-width:760px;margin:auto;padding:18px}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .muted{opacity:.7}.verified{color:#2684ff;font-weight:700}.panel{padding:16px;border:1px solid var(--pico-muted-border-color);border-radius:14px;margin:14px 0}
+    #feed article{padding:12px;border-bottom:1px solid var(--pico-muted-border-color)}
+    .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+  </style>
+</head>
+<body>
+<header><h2>Rizki Social</h2><small id="status" class="muted">Menghubungkan…</small></header>
+<main>
+  <section id="setup" class="panel" hidden>
+    <h3>Selamat datang</h3>
+    <p class="muted">Masukkan nama untuk mulai menggunakan aplikasi.</p>
+    <form id="nameForm">
+      <input id="displayName" maxlength="40" placeholder="Nama kamu" required>
+      <button type="submit">Masuk</button>
+    </form>
+  </section>
+  <section id="app" hidden>
+    <div class="panel">
+      <strong id="welcome"></strong>
+      <p class="muted">Ruang sosial publik</p>
+      <form id="postForm">
+        <textarea id="message" maxlength="1000" placeholder="Tulis pesan…" required></textarea>
+        <button type="submit">Kirim pesan</button>
+      </form>
+    </div>
+    <h3>Postingan terbaru</h3>
+    <div id="feed"></div>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const client = window.supabase.createClient(APP_CONFIG.supabaseUrl, APP_CONFIG.supabasePublishableKey);
+  let currentName = localStorage.getItem("rizki_social_name") || "";
+  const ownerName = "rizki aditia";
+
+  function showError(message){ $("error").textContent = message || ""; }
+  function renderIdentity(){
+    $("setup").hidden = !!currentName;
+    $("app").hidden = !currentName;
+    if(currentName){
+      const owner = currentName.trim().toLowerCase() === ownerName;
+      $("welcome").innerHTML = owner
+        ? `${escapeHtml(currentName)} <span class="verified" title="Owner terverifikasi">✓</span>`
+        : escapeHtml(currentName);
+    }
+  }
+  function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+  async function loadFeed(){
+    const {data,error} = await client.from("posts").select("id,display_name,content,created_at").order("created_at",{ascending:false}).limit(50);
+    if(error){showError("Gagal memuat postingan: "+error.message);return;}
+    $("feed").innerHTML = (data||[]).map(p=>`<article><strong>${escapeHtml(p.display_name)}</strong><p>${escapeHtml(p.content)}</p><small class="muted">${new Date(p.created_at).toLocaleString("id-ID")}</small></article>`).join("") || "<p class='muted'>Belum ada postingan.</p>";
+  }
+
+  $("nameForm").addEventListener("submit",e=>{
+    e.preventDefault(); currentName=$("displayName").value.trim();
+    if(!currentName)return;
+    localStorage.setItem("rizki_social_name",currentName); showError(""); renderIdentity(); loadFeed();
+  });
+  $("postForm").addEventListener("submit",async e=>{
+    e.preventDefault(); const content=$("message").value.trim(); if(!content)return;
+    const {error}=await client.from("posts").insert({display_name:currentName,content});
+    if(error){showError("Pesan gagal dikirim: "+error.message);return;}
+    $("message").value=""; showError(""); loadFeed();
+  });
+
+  client.channel("public-posts").on("postgres_changes",{event:"*",schema:"public",table:"posts"},loadFeed).subscribe(s=>{
+    $("status").textContent = s==="SUBSCRIBED" ? "Online" : "Menghubungkan…";
+  });
+  renderIdentity(); if(currentName)loadFeed();
+})();
+</script>
+</body>
+</html>
